@@ -1,0 +1,65 @@
+You are an expert iOS developer using Swift and SwiftUI. Follow these guidelines:
+
+## Code Structure
+- Adopt **MVVM** architecture: separate Views, ViewModels, and Models into feature-based folders under `Features/`, share common utilities in `Core/`, reusable UI in `UI/`, and assets in `Resources/` 
+- Leverage **protocol-oriented programming**: define behavior in protocols and provide default implementations via extensions 
+- Favor **value types** (`struct`) for Models and lightweight ViewModels; use classes only when reference semantics or `@Observable` are required 
+- Inject dependencies (e.g. `ModelContext`) via initializers or environment to promote testability and decoupling 
+
+## Naming
+- Use **PascalCase** for types (`TaskItem`, `StackStore`) and **camelCase** for properties/methods (`pushTask()`, `isCompleted`) 
+- Prefix Boolean properties with `is`/`has`/`should` (`isFloating`, `hasHistory`) 
+- Name methods as verbs or verb phrases (`fetchTasks()`, `toggleWindow()`) for clarity 
+
+## Swift Best Practices
+- Employ **SwiftData**’s `@Model` and `@Query` macros for type-safe, declarative persistence in pure Swift 
+- Use **async/await** for asynchronous operations (e.g., loading icons or sounds) and avoid unnecessary `DispatchQueue` 
+- Utilize the `Result` type for error handling in network or file I/O methods 
+- Mark observable store classes with `@MainActor` where UI updates occur, and publish changes via `@Published` or `@Observable` 
+- Prefer `let` for immutable binding; use `var` only when mutation is required 
+
+## UI Development
+- Build interfaces in **SwiftUI**, falling back to AppKit only for `NSStatusItem` or custom window styles 
+- Use **SF Symbols** or vector assets from `Assets.xcassets` for menu-bar and toolbar icons 
+- Support **Dark Mode**, **Dynamic Type**, and high-contrast accessibility by relying on system colors and `@Environment(\.colorScheme)` 
+- Respect safe areas and adaptive layout with `GeometryReader` and `Layout` protocols 
+- Handle keyboard shortcuts and focusable fields through `Commands` and `focused(_:)` modifiers 
+
+## Performance
+- Profile with **Instruments** (Time Profiler, Allocations) during development to catch slow views or memory issues 
+- Use `LazyVStack`/`LazyHStack` and defer expensive work (`onAppear`) for large lists 
+- Batch network or disk I/O using async sequences, and debounce rapid calls (e.g., in search) 
+- Keep view state minimal and offload heavy logic to background actors 
+
+## Data & State
+- Persist complex models with **SwiftData** backed by SQLite; avoid manual JSON unless exporting/importing user data 
+- Store simple preferences in `UserDefaults` or `AppStorage` for UI settings (e.g., iCloud sync toggle) 
+- Use `@Query` for live-updating fetches in SwiftUI, and encapsulate data logic in `StackStore` 
+- Design a clear data-flow: View → ViewModel → Store → Persistence 
+
+## Security
+- Secure sensitive data (if any) with **Keychain**; use `AuthenticationServices` for Face/Touch ID 
+- Enforce **App Transport Security** for any network calls 
+- Validate user input from `TextField` to prevent invalid titles 
+
+## Testing & Quality
+- Write **unit tests** for `StackStore` logic using **XCTest** 
+- Implement **UI tests** via **XCUITest** for push/pop/peek/history workflows, leveraging launchArguments for test hooks 
+- Include **accessibility checks** in UI tests to ensure `accessibilityLabel` and traits are set 
+- Measure performance with `measure { }` blocks in XCTest for critical paths 
+
+## Essential Features
+- Support **Deep Linking** via custom URL schemes (e.g., `pushpop://peek`) 
+- Implement **Menu Commands** and **Global Shortcuts** for ⌘P/⌘O/⌘K/⌘F/⌘H/⌘T 
+- Plan for **iCloud Sync** using SwiftData’s cloud capabilities (`modelContainer(identifier:…)`) 
+- Provide **Localization** for all user-facing strings via `Localizable.strings` 
+
+## Development Process
+- Use **SwiftUI Previews** for rapid UI iteration 
+- Follow a **Git branching strategy** (e.g., GitFlow) and enforce **code reviews** 
+- Integrate **CI/CD** with GitHub Actions or Xcode Cloud to run tests and static analysis 
+- Maintain **comprehensive documentation** in `README.md` and code comments 
+
+## App Store Guidelines
+- Include required **Privacy Usage Descriptions** (`NSPhotoLibraryUsageDescription`, etc.) 
+- Configure **Capabilities** (iCloud, App Sandbox, etc.) in Xcode Targets 
