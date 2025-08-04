@@ -25,7 +25,7 @@ final class StackStore: ObservableObject {
     
     @discardableResult
     func pop() -> TaskItem? {
-        guard let top = tasks.sorted(by: { $0.order > $1.order }).first else { return nil }
+        guard let top = tasks.sorted(by: { $0.order < $1.order }).first else { return nil }
         withAnimation {
             top.completedAt = .now
             refreshTasks()
@@ -42,7 +42,41 @@ final class StackStore: ObservableObject {
     }
     
     func peekAll() -> [TaskItem] {
-        tasks.sorted(by: { $0.order > $1.order })
+        tasks.sorted(by: { $0.order < $1.order })
+    }
+
+    // Completed tasks history
+    func completedHistory() -> [TaskItem] {
+        do {
+            let descriptor = FetchDescriptor<TaskItem>(
+                predicate: #Predicate { $0.completedAt != nil },
+                sortBy: [SortDescriptor(\TaskItem.completedAt, order: .reverse)]
+            )
+            return try context.fetch(descriptor)
+        } catch {
+            print("Failed to fetch completed tasks: \(error)")
+            return []
+        }
+    }
+
+    func complete(_ task: TaskItem) {
+        withAnimation {
+            task.completedAt = .now
+            refreshTasks()
+        }
+    }
+
+    func reorderHistory(from source: Int, to destination: Int) {
+        var history = completedHistory()
+        guard source != destination,
+              source >= 0, source < history.count,
+              destination >= 0, destination < history.count else { return }
+        let moved = history.remove(at: source)
+        history.insert(moved, at: destination)
+        // Update completedAt to reflect new order (latest = most recent)
+        for (idx, task) in history.enumerated() {
+            task.completedAt = Date().addingTimeInterval(-Double(idx))
+        }
     }
     
     // Drag-and-drop reorder support

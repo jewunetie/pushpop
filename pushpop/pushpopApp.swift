@@ -35,34 +35,39 @@ struct PushpopApp: App {
         
         let storeInstance = StackStore(context: container.mainContext)
         _stackStore = StateObject(wrappedValue: storeInstance)
-        
-        // wire it to the delegate (App and delegate are both MainActor)
+
+        // Inject dependencies into AppDelegate before it sets up the popover
         appDelegate.store = storeInstance
+        appDelegate.modelContainer = container
     }
     
     var body: some Scene {
-        WindowGroup(id: "PushpopWindow") {
-            ContentView()
-                .environmentObject(stackStore)
-                .background(.clear)
+        // Empty scene - we manage UI via status item & popover
+        Settings {
+            EmptyView()
         }
-        .windowStyle(.plain)
-        .windowResizability(.contentSize)
-        .modelContainer(modelContainer)
         .commands {
             CommandGroup(after: .newItem) {
-                Button("Push") { appDelegate.pushAction() }
-                    .keyboardShortcut("p", modifiers: .command)
-                Button("Pop") { appDelegate.popAction() }
-                    .keyboardShortcut("o", modifiers: .command)
-                Button("Peek") { appDelegate.peekAction() }
-                    .keyboardShortcut("k", modifiers: .command)
-                Button("Search") { appDelegate.searchAction() }
-                    .keyboardShortcut("f", modifiers: .command)
-                Button("History") { appDelegate.historyAction() }
-                    .keyboardShortcut("h", modifiers: .command)
-                Button("Toggle Window") { appDelegate.toggleWindow() }
-                    .keyboardShortcut("t", modifiers: .command)
+                Button("Push") { 
+                    let title = NSPasteboard.general.string(forType: .string) ?? "New Task"
+                    stackStore.push(title)
+                }
+                .keyboardShortcut("p", modifiers: .command)
+                
+                Button("Pop") { 
+                    _ = stackStore.pop()
+                }
+                .keyboardShortcut("o", modifiers: .command)
+                
+                Button("Peek") { 
+                    appDelegate.toggleWindow()
+                }
+                .keyboardShortcut("k", modifiers: .command)
+                
+                Button("Toggle Window") { 
+                    appDelegate.toggleWindow()
+                }
+                .keyboardShortcut("t", modifiers: .command)
             }
         }
     }
@@ -71,96 +76,96 @@ struct PushpopApp: App {
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem?
+    private var popover: NSPopover?
     weak var store: StackStore?
+    var modelContainer: ModelContainer?
     
     func applicationDidFinishLaunching(_ notification: Notification) {
         setupStatusItem()
-        configureInitialWindow()
+        setupPopover()
+        // Hide dock icon to make it a pure menu bar app
+        NSApp.setActivationPolicy(.accessory)
     }
     
     private func setupStatusItem() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        if let button = statusItem?.button {
-            button.image = NSImage(systemSymbolName: "square.stack", accessibilityDescription: "pushpop")
-            button.action = #selector(statusItemTapped)
-            button.target = self
+        guard let button = statusItem?.button else { return }
+        button.image = NSImage(systemSymbolName: "square.stack", accessibilityDescription: "pushpop")
+        // Receive both left and right clicks
+        button.sendAction(on: [.leftMouseUp, .rightMouseUp])
+        button.action = #selector(statusItemClicked(_:))
+        button.target = self
+    }
+    
+    private func setupPopover() {
+        popover = NSPopover()
+        popover?.behavior = .transient
+        popover?.animates = true
+        popover?.contentSize = NSSize(width: 300, height: 280)
+        if let store, let container = modelContainer {
+            let contentView = ContentView()
+                .environmentObject(store)
+                .modelContainer(container)
+            popover?.contentViewController = NSHostingController(rootView: contentView)
         }
     }
     
-    private func configureInitialWindow() {
-        DispatchQueue.main.async { [weak self] in
-            if let window = self?.existingWindow() {
-                self?.configureWindow(window)
-                window.orderOut(nil) // Start hidden
-            }
+    @objc private func statusItemClicked(_ sender: Any?) {
+        guard let event = NSApp.currentEvent else { return }
+        switch event.type {
+        case .rightMouseUp:
+            showContextMenu(event: event)
+        default:
+            toggleWindow()
         }
-    }
-    
-    @objc private func statusItemTapped() {
-        toggleWindow()
     }
     
     func toggleWindow() {
-        if let window = existingWindow() {
-            if window.isVisible {
-                window.orderOut(nil)
-            } else {
-                configureWindow(window)
-                window.makeKeyAndOrderFront(nil)
-                NSApp.activate(ignoringOtherApps: true)
-            }
+        guard let popover, let button = statusItem?.button else { return }
+        if popover.isShown {
+            popover.performClose(nil)
         } else {
-            // Create window first time
-            NSApp.sendAction(Selector(("newDocument:")), to: nil, from: nil)
-            DispatchQueue.main.async { [weak self] in
-                if let window = self?.existingWindow() {
-                    self?.configureWindow(window)
-                }
+            popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+
+            if let window = popover.contentViewController?.view.window {
+                window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+                window.level = .statusBar
             }
+
+            NSApp.activate(ignoringOtherApps: true)
         }
     }
     
-    private func existingWindow() -> NSWindow? {
-        NSApp.windows.first { $0.identifier?.rawValue == "PushpopWindow" }
+    private func showContextMenu(event: NSEvent) {
+        guard let button = statusItem?.button else { return }
+        let menu = buildContextMenu()
+        NSMenu.popUpContextMenu(menu, with: event, for: button)
     }
     
-    private func configureWindow(_ window: NSWindow) {
-        // Remove all window controls and borders
-        window.styleMask = [.borderless]
-        window.level = .floating
-        window.backgroundColor = .clear
-        window.isOpaque = false
-        window.hasShadow = true
-        window.collectionBehavior = [.canJoinAllSpaces, .stationary]
-        
-        // Position at top-right
-        positionWindowTopRight(window)
+    private func buildContextMenu() -> NSMenu {
+        let menu = NSMenu()
+        // Shortcuts section (disabled items)
+        let title = NSMenuItem(title: "Shortcuts", action: nil, keyEquivalent: "")
+        title.isEnabled = false
+        menu.addItem(title)
+        menu.addItem(NSMenuItem.separator())
+        menu.addItem(makeDisabledItem(title: "Push   ⌘P"))
+        menu.addItem(makeDisabledItem(title: "Pop    ⌘O"))
+        menu.addItem(makeDisabledItem(title: "Peek   ⌘K"))
+        menu.addItem(NSMenuItem.separator())
+        let quitItem = NSMenuItem(title: "Quit PushPop", action: #selector(quitApp), keyEquivalent: "q")
+        quitItem.target = self
+        menu.addItem(quitItem)
+        return menu
     }
     
-    /// Positions the given window at the top-right of the main screen, just under the menu bar.
-    private func positionWindowTopRight(_ window: NSWindow) {
-        guard let screen = window.screen ?? NSScreen.main else { return }
-        let visible = screen.visibleFrame // excludes the menu bar & dock
-        let newOrigin = NSPoint(x: visible.maxX - window.frame.width - 12,
-                                y: visible.maxY - window.frame.height - 12)
-        window.setFrameOrigin(newOrigin)
+    private func makeDisabledItem(title: String) -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+        item.isEnabled = false
+        return item
     }
     
-    // MARK: - Global Shortcut Actions
-    func pushAction() {
-        let title = NSPasteboard.general.string(forType: .string) ?? "New Task"
-        store?.push(title)
-    }
-    func popAction() {
-        _ = store?.pop()
-    }
-    func peekAction() {
-        // handled via UI toggle (⌘K), but keep for completeness
-    }
-    func searchAction() {
-        NSApp.activate(ignoringOtherApps: true)
-    }
-    func historyAction() {
-        // same as toggle
+    @objc private func quitApp() {
+        NSApp.terminate(nil)
     }
 }
